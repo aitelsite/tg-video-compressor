@@ -27,29 +27,26 @@ jobs:
       - name: Restore FFmpeg package cache
         uses: actions/cache@v4
         with:
-          path: .cache/apt/archives/*.deb
+          path: /tmp/ffmpeg-apt-cache/archives/*.deb
           key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-apt-cache-v2
       - name: Check or install FFmpeg
         run: |
           if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
             echo "FFmpeg is already available; skipping installation."
           else
-            echo "Preparing a workspace-local FFmpeg package cache."
-            mkdir -p .cache/apt/archives/partial
-            chmod 777 .cache/apt/archives/partial
-            echo "Trying the restored local FFmpeg package cache first."
-            if ! sudo apt-get -o Dir::Cache::archives="$PWD/.cache/apt/archives" install -y --no-install-recommends --no-download ffmpeg; then
+            echo "Preparing an external FFmpeg package cache outside the workspace."
+            sudo mkdir -p /tmp/ffmpeg-apt-cache/archives/partial
+            sudo chown -R _apt:root /tmp/ffmpeg-apt-cache/archives
+            sudo chmod 755 /tmp/ffmpeg-apt-cache/archives
+            sudo chmod 700 /tmp/ffmpeg-apt-cache/archives/partial
+            echo "Trying the restored external FFmpeg package cache first."
+            if ! sudo apt-get -o Dir::Cache::archives=/tmp/ffmpeg-apt-cache/archives install -y --no-install-recommends --no-download ffmpeg; then
               echo "Local cache is incomplete; falling back to the runner package mirror."
-              sudo apt-get -o Dir::Cache::archives="$PWD/.cache/apt/archives" install -y --no-install-recommends ffmpeg
+              sudo apt-get -o Dir::Cache::archives=/tmp/ffmpeg-apt-cache/archives install -y --no-install-recommends ffmpeg
             fi
           fi
           ffmpeg -version | head -n 1
           ffprobe -version | head -n 1
-          # apt creates a root/_apt-owned transient directory here. It is not part
-          # of the reusable .deb cache and must not remain for later workspace scans.
-          if [ -d .cache/apt/archives/partial ]; then
-            sudo rm -rf .cache/apt/archives/partial
-          fi
           df -h /
       - name: Set up Python
         uses: actions/setup-python@v5
