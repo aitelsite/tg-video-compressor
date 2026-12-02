@@ -45,15 +45,22 @@ jobs:
           fi
           ffmpeg -version | head -n 1
           ffprobe -version | head -n 1
+          # apt creates a root/_apt-owned transient directory here. It is not part
+          # of the reusable .deb cache and must not remain for later workspace scans.
+          if [ -d .cache/apt/archives/partial ]; then
+            sudo rm -rf .cache/apt/archives/partial
+          fi
           df -h /
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
       - name: Process video
+        id: process_video
         env:
           CHAT: ${{ github.event.client_payload.chat_id }}
           MSG: ${{ github.event.client_payload.message_id }}
@@ -66,3 +73,40 @@ jobs:
           API_HASH: ${{ secrets.API_HASH }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: python compress.py
+      - name: Report preparation failure to Telegram
+        if: ${{ failure() && steps.process_video.outcome == 'skipped' }}
+        env:
+          CHAT: ${{ github.event.client_payload.chat_id }}
+          STATUS_MSG: ${{ github.event.client_payload.status_message_id }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          token = os.environ.get("BOT_TOKEN", "")
+          chat_id = os.environ.get("CHAT", "")
+          message_id = os.environ.get("STATUS_MSG", "")
+          if token and chat_id and message_id:
+              payload = urllib.parse.urlencode({
+                  "chat_id": chat_id,
+                  "message_id": message_id,
+                  "text": "❌ آماده‌سازی فشرده‌سازی با خطا متوقف شد. لطفاً دوباره تلاش کنید."
+              }).encode()
+              request = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/editMessageText",
+                  data=payload,
+                  method="POST"
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      result = json.loads(response.read().decode("utf-8"))
+                      if not result.get("ok"):
+                          print("Telegram status update was not accepted.")
+              except Exception as exc:
+                  print(f"Could not update Telegram status: {type(exc).__name__}")
+          else:
+              print("Telegram status update skipped: required identifiers are missing.")
+          PY
