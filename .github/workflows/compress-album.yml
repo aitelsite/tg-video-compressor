@@ -42,7 +42,7 @@ jobs:
         env:
           CHAT: ${{ github.event.client_payload.chat_id }}
           STATUS_MSG: ${{ github.event.client_payload.status_message_id }}
-          VIDEO_MESSAGE_IDS: ${{ toJson(github.event.client_payload.video_message_ids) }}
+          VIDEO_MESSAGE_IDS: ${{ toJSON(github.event.client_payload.video_message_ids) }}
           HEIGHT: ${{ github.event.client_payload.height }}
           MODE: ${{ github.event.client_payload.mode }}
           API_ID: ${{ secrets.API_ID }}
