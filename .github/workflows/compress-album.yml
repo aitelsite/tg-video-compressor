@@ -1,7 +1,9 @@
 name: Compress Telegram video album
-run-name: album-${{ github.event.client_payload.chat_id }}-${{ github.run_id }}
+run-name: album-check-${{ github.run_id }}
 
 on:
+  push:
+    branches: [feature/album-video-merge]
   repository_dispatch:
     types: [compress_album]
 
@@ -14,7 +16,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate_branch:
+    if: ${{ github.event_name == 'push' || github.event_name == 'repository_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate Python syntax
+        run: python3 -m py_compile compress_album.py
+      - name: Validate Worker JavaScript syntax
+        run: node --check worker/index.js
+
   compress_album:
+    if: ${{ github.event_name == 'repository_dispatch' }}
+    needs: validate_branch
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
