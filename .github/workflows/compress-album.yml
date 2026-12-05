@@ -30,6 +30,25 @@ jobs:
         run: python3 -m py_compile compress_album.py
       - name: Validate Worker JavaScript syntax
         run: node --check worker/index.js
+      - name: Install FFmpeg for isolated media test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test mixed-orientation album merge and compression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/album-test
+          cd /tmp/album-test
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=640x360:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 1.5 -pix_fmt yuv420p -c:v libx264 -c:a aac landscape.mp4
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=360x640:rate=24 -t 1.5 -pix_fmt yuv420p -c:v libx264 portrait.mp4
+          SCALE='scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1'
+          ffmpeg -hide_banner -loglevel error -y -i landscape.mp4 -map 0:v:0 -map 0:a:0 -vf "$SCALE" -r 30 -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 96k -ar 44100 -ac 2 normalized_01.mp4
+          ffmpeg -hide_banner -loglevel error -y -i portrait.mp4 -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 -t 1.5 -map 0:v:0 -map 1:a:0 -vf "$SCALE" -r 30 -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 96k -ar 44100 -ac 2 -shortest normalized_02.mp4
+          printf "file '%s'\\nfile '%s'\\n" "$PWD/normalized_01.mp4" "$PWD/normalized_02.mp4" > concat.txt
+          ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i concat.txt -c copy merged.mp4
+          ffmpeg -hide_banner -loglevel error -y -i merged.mp4 -map 0:v:0 -map '0:a?' -c:v libx264 -crf 31 -preset faster -vf "scale=-2:'min(480,ih)'" -c:a aac -b:a 64k -movflags +faststart final.mp4
+          ffprobe -v error -show_entries format=duration -show_entries stream=codec_name,codec_type,width,height -of json final.mp4 > result.json
+          python3 -c 'import json; d=json.load(open("result.json")); s=d["streams"]; assert any(x.get("codec_type")=="video" and x.get("codec_name")=="h264" for x in s); assert any(x.get("codec_type")=="audio" and x.get("codec_name")=="aac" for x in s); assert float(d["format"]["duration"]) >= 2.5; print("PASS: merged mixed-orientation videos, synthesized missing audio, and compressed final MP4")'
 
   compress_album:
     if: ${{ github.event_name == 'repository_dispatch' }}
