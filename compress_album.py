@@ -89,7 +89,7 @@ async def main():
                 raise RuntimeError("حجم مجموع ویدئوهای آلبوم از سقف ۴ گیگابایت بیشتر است.")
             duration, _, _, has_audio = probe(source)
             target = work / f"normalized_{index:02d}.mp4"
-            scale = f"scale='min({target_height},iw*{target_height}/ih)':-2"
+            scale = "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1"
             common = ["-vf", scale, "-r", "30", "-c:v", "libx264",
                       "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
             if has_audio:
@@ -119,7 +119,7 @@ async def main():
         if MODE == "normal":
             crf = 31
         max_height = 480 if HEIGHT.lower() == "small" else target_height
-        vf = f"scale='min({max_height},iw*{max_height}/ih)':-2"
+        vf = f"scale=-2:'min({max_height},ih)'"
         bot_edit("در حال فشرده‌سازی ویدیوی نهایی آلبوم… ⏳")
         run(["ffmpeg", "-y", "-i", str(merged), "-map", "0:v:0", "-map", "0:a?",
              "-c:v", "libx264", "-crf", str(crf), "-preset", "faster",
