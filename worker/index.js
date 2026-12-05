@@ -404,8 +404,13 @@ export default {
         if (settings.album_mode) {
           const id = env.USER_SETTINGS.idFromName(String(chatId));
           await env.USER_SETTINGS.get(id).collectAlbumMessage(msg, settings);
-          return json({ ok: true });
+        } else {
+          await telegram(env, "sendMessage", {
+            chat_id: chatId,
+            text: "برای پردازش آلبوم، ابتدا از منوی تنظیمات گزینه «🎞 فشرده‌سازی آلبوم» را فعال کنید؛ سپس آلبوم را دوباره بفرستید. تک‌ویدئوها مثل قبل خودکار پردازش می‌شوند."
+          });
         }
+        return json({ ok: true });
       }
       const url = findUrl(text);
       if (!isVideo && !url) {
