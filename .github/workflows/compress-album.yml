@@ -1,0 +1,80 @@
+name: Compress Telegram video album
+run-name: album-${{ github.event.client_payload.chat_id }}-${{ github.run_id }}
+
+on:
+  repository_dispatch:
+    types: [compress_album]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: album-${{ github.event.client_payload.chat_id }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  compress_album:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate Python syntax
+        run: python3 -m py_compile compress_album.py
+      - name: Check or install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Process album
+        id: process_album
+        env:
+          CHAT: ${{ github.event.client_payload.chat_id }}
+          STATUS_MSG: ${{ github.event.client_payload.status_message_id }}
+          VIDEO_MESSAGE_IDS: ${{ toJson(github.event.client_payload.video_message_ids) }}
+          HEIGHT: ${{ github.event.client_payload.height }}
+          MODE: ${{ github.event.client_payload.mode }}
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: python compress_album.py
+      - name: Report preparation failure to Telegram
+        if: ${{ failure() && steps.process_album.outcome == 'skipped' }}
+        env:
+          CHAT: ${{ github.event.client_payload.chat_id }}
+          STATUS_MSG: ${{ github.event.client_payload.status_message_id }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token = os.environ.get("BOT_TOKEN", "")
+          chat_id = os.environ.get("CHAT", "")
+          message_id = os.environ.get("STATUS_MSG", "")
+          if token and chat_id and message_id:
+              payload = urllib.parse.urlencode({
+                  "chat_id": chat_id, "message_id": message_id,
+                  "text": "❌ آماده‌سازی فشرده‌سازی آلبوم با خطا متوقف شد."
+              }).encode()
+              request = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/editMessageText",
+                  data=payload, method="POST"
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      result = json.loads(response.read().decode("utf-8"))
+                      if not result.get("ok"):
+                          print("Telegram status update was not accepted.")
+              except Exception as exc:
+                  print(f"Could not update Telegram status: {type(exc).__name__}")
+          PY
